@@ -98,9 +98,11 @@
     <Reference Include="System.Design" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Management" />
+    <Reference Include="System.Net.Http" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Security" />
     <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.XML" />
     <Reference Include="System.Xml.Linq" />
@@ -1118,6 +1120,29 @@
     <Compile Include="LightBurn\CutAroundGenerator.cs" />
     <Compile Include="LightBurn\CutAroundForm.cs">
       <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="AI\AiJsonHelper.cs" />
+    <Compile Include="AI\AiSecretStore.cs" />
+    <Compile Include="AI\AiSettings.cs" />
+    <Compile Include="AI\AiModels.cs" />
+    <Compile Include="AI\AiProviderClient.cs" />
+    <Compile Include="AI\AiMaterialPreset.cs" />
+    <Compile Include="AI\AiMaterialLibrary.cs" />
+    <Compile Include="AI\AiImageJobBuilder.cs" />
+    <Compile Include="AI\IAiLaserWorkspace.cs" />
+    <Compile Include="AI\GrblCoreWorkspaceAdapter.cs" />
+    <Compile Include="AI\AiSafetyGate.cs" />
+    <Compile Include="AI\AiToolDefinitions.cs" />
+    <Compile Include="AI\AiToolExecutor.cs" />
+    <Compile Include="AI\AiAgentService.cs" />
+    <Compile Include="AI\AiSettingsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="AI\AiMaterialsForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="AI\AiAssistantPanel.cs">
+      <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="Camera\CameraOverlayManager.cs" />
     <Compile Include="Camera\LaserCameraServer.cs" />

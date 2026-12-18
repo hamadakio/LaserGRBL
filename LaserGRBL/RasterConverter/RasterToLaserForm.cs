@@ -106,6 +106,51 @@ namespace LaserGRBL.RasterConverter
 
 			LoadSettings();
 			RefreshVE();
+			AddConfigureWithAiButton();
+		}
+
+		private void AddConfigureWithAiButton()
+		{
+			try
+			{
+				if (tableLayoutPanel1 == null) return;
+
+				Button btnAi = new Button();
+				btnAi.Name = "BtnConfigureWithAi";
+				btnAi.Text = "✨ Configurar com IA";
+				btnAi.Dock = DockStyle.Fill;
+				btnAi.FlatStyle = FlatStyle.Flat;
+				btnAi.BackColor = ColorScheme.PressedButtons;
+				btnAi.ForeColor = Color.White;
+				btnAi.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+				btnAi.Margin = new Padding(3);
+				btnAi.Click += (s, e) =>
+				{
+					string imgPath = IP != null ? IP.FileName : null;
+					if (!string.IsNullOrWhiteSpace(imgPath))
+						mCore.SetActiveRasterImage(imgPath, null);
+
+					MainForm mf = FormsHelper.MainForm as MainForm;
+					if (mf != null)
+						mf.SwitchToAiTab(imgPath);
+
+					DialogResult = DialogResult.Cancel;
+					Close();
+				};
+
+				tableLayoutPanel1.ColumnCount = 3;
+				while (tableLayoutPanel1.ColumnStyles.Count < 3)
+					tableLayoutPanel1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+				foreach (ColumnStyle cs in tableLayoutPanel1.ColumnStyles)
+				{
+					cs.SizeType = SizeType.Percent;
+					cs.Width = 33.33f;
+				}
+				tableLayoutPanel1.Controls.Add(btnAi, 2, 0);
+			}
+			catch
+			{
+			}
 		}
 
 		private decimal GetMaxQuality()
@@ -255,6 +300,31 @@ namespace LaserGRBL.RasterConverter
 
 						if (ex != null && !(ex is ThreadAbortException))
 							MessageBox.Show(ex.Message);
+						else if (ex == null && !string.IsNullOrWhiteSpace(IP.FileName))
+						{
+							int maxPwm = Math.Max(1, (int)GrblCore.Configuration.MaxPWM);
+							AI.AiRasterJobSnapshot snap = new AI.AiRasterJobSnapshot
+							{
+								ImagePath = IP.FileName,
+								Tool = IP.SelectedTool,
+								Direction = IP.SelectedTool == ImageProcessor.Tool.Vectorize ? IP.FillingDirection : IP.LineDirection,
+								DitheringMode = IP.DitheringMode,
+								QualityLinesPerMm = (double)(IP.SelectedTool == ImageProcessor.Tool.Vectorize ? IP.FillingQuality : IP.Quality),
+								SpeedMmMin = IP.MarkSpeed,
+								BorderSpeedMmMin = IP.BorderSpeed,
+								MinPowerPercent = (int)Math.Round(IP.MinPower * 100.0 / maxPwm),
+								MaxPowerPercent = (int)Math.Round(IP.MaxPower * 100.0 / maxPwm),
+								LaserMode = string.IsNullOrWhiteSpace(IP.LaserOn) ? "M4" : IP.LaserOn,
+								WidthMm = IP.TargetSize.Width,
+								HeightMm = IP.TargetSize.Height,
+								OffsetXMm = IP.TargetOffset.X,
+								OffsetYMm = IP.TargetOffset.Y,
+								Brightness = IP.Brightness,
+								Contrast = IP.Contrast,
+								WhiteClip = IP.WhiteClip > 0
+							};
+							mCore.SetActiveRasterImage(IP.FileName, snap);
+						}
 
 						preventClose = false;
 						WT.Enabled = false;

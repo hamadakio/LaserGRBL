@@ -46,6 +46,15 @@ namespace LaserGRBL
 		private ToolStripMenuItem materialDarkToolStripMenuItem;
 		private ToolStripMenuItem materialLightToolStripMenuItem;
 
+		private ToolStripMenuItem MnAi;
+		private System.Windows.Forms.Panel pnlLeftTabBar;
+		private System.Windows.Forms.Button btnTabControl;
+		private System.Windows.Forms.Button btnTabAi;
+		private System.Windows.Forms.Panel pnlControlTab;
+		private System.Windows.Forms.Panel pnlAiTab;
+		private AI.AiAssistantPanel AiPanel;
+		private bool mIsAiTabActive = false;
+
 
         public MainForm()
 		{
@@ -162,6 +171,7 @@ namespace LaserGRBL
 			GitHub.NewVersion += GitHub_NewVersion;
 
 			InitializeLightBurnAndMaterialFeatures();
+			InitializeAiFeatures();
 			AssignIcons();
 			RefreshColorSchema(); //include RefreshOverride();
 			RefreshFormTitle();
@@ -262,6 +272,125 @@ namespace LaserGRBL
 				MMn.Items.Add(MnLightBurn);
 		}
 
+		private void InitializeAiFeatures()
+		{
+			pnlControlTab = new System.Windows.Forms.Panel { Dock = DockStyle.Fill };
+			pnlAiTab = new System.Windows.Forms.Panel { Dock = DockStyle.Fill, Visible = false };
+			AiPanel = new AI.AiAssistantPanel();
+			AiPanel.SetCore(Core, this);
+			AiPanel.PendingActionChanged += (pending) =>
+			{
+				if (btnTabAi != null && !btnTabAi.IsDisposed)
+					btnTabAi.Text = pending != null ? "✨ IA ●" : "✨ Assistente IA";
+			};
+
+			// Reparent ConnectionForm and JogForm into Control tab without breaking Designer layout
+			splitContainer1.Panel1.SuspendLayout();
+			splitContainer1.Panel1.Controls.Remove(ConnectionForm);
+			splitContainer1.Panel1.Controls.Remove(JogForm);
+
+			JogForm.Dock = DockStyle.Bottom;
+			ConnectionForm.Dock = DockStyle.Fill;
+			pnlControlTab.Controls.Add(ConnectionForm);
+			pnlControlTab.Controls.Add(JogForm);
+			ConnectionForm.BringToFront();
+
+			pnlAiTab.Controls.Add(AiPanel);
+
+			pnlLeftTabBar = new System.Windows.Forms.Panel { Dock = DockStyle.Top, Height = 32, Padding = new Padding(4, 3, 4, 3) };
+			btnTabControl = new System.Windows.Forms.Button
+			{
+				Text = "⚙ Controle",
+				Dock = DockStyle.Left,
+				Width = 115,
+				FlatStyle = FlatStyle.Flat,
+				Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+			};
+			btnTabControl.Click += (s, e) => SetLeftPanelTab(false);
+
+			btnTabAi = new System.Windows.Forms.Button
+			{
+				Text = "✨ Assistente IA",
+				Dock = DockStyle.Fill,
+				FlatStyle = FlatStyle.Flat,
+				Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+			};
+			btnTabAi.Click += (s, e) => SetLeftPanelTab(true);
+
+			pnlLeftTabBar.Controls.Add(btnTabAi);
+			pnlLeftTabBar.Controls.Add(btnTabControl);
+			btnTabAi.BringToFront();
+
+			splitContainer1.Panel1.Controls.Add(pnlControlTab);
+			splitContainer1.Panel1.Controls.Add(pnlAiTab);
+			splitContainer1.Panel1.Controls.Add(pnlLeftTabBar);
+			pnlControlTab.BringToFront();
+			splitContainer1.Panel1.ResumeLayout(true);
+
+			// Top-level IA menu
+			MnAi = new ToolStripMenuItem("IA");
+			ToolStripMenuItem mnOpenAiTab = new ToolStripMenuItem("Abrir Aba Assistente IA", null, (s, e) => SwitchToAiTab(null));
+			ToolStripMenuItem mnAiConfig = new ToolStripMenuItem("Configurar API, Modelo e Perfil do Laser...", null, (s, e) => AiPanel?.OpenSettingsDialog());
+			ToolStripMenuItem mnAiMaterials = new ToolStripMenuItem("Biblioteca de Materiais IA...", null, (s, e) => AiPanel?.OpenMaterialsDialog());
+			MnAi.DropDownItems.Add(mnOpenAiTab);
+			MnAi.DropDownItems.Add(new ToolStripSeparator());
+			MnAi.DropDownItems.Add(mnAiConfig);
+			MnAi.DropDownItems.Add(mnAiMaterials);
+
+			int lbIdx = MMn.Items.IndexOf(MnLightBurn);
+			if (lbIdx >= 0)
+				MMn.Items.Insert(lbIdx + 1, MnAi);
+			else
+				MMn.Items.Add(MnAi);
+
+			SetLeftPanelTab(false);
+		}
+
+		private void SetLeftPanelTab(bool aiActive)
+		{
+			mIsAiTabActive = aiActive;
+			if (pnlControlTab != null) pnlControlTab.Visible = !aiActive;
+			if (pnlAiTab != null) pnlAiTab.Visible = aiActive;
+			if (aiActive && pnlAiTab != null) pnlAiTab.BringToFront();
+			else if (!aiActive && pnlControlTab != null) pnlControlTab.BringToFront();
+			RefreshAiTabTheme();
+		}
+
+		public void SwitchToAiTab(string imagePath = null)
+		{
+			if (splitContainer1 != null && splitContainer1.Width > 700 && splitContainer1.SplitterDistance < 330)
+				splitContainer1.SplitterDistance = 330;
+
+			SetLeftPanelTab(true);
+			if (!string.IsNullOrWhiteSpace(imagePath) && AiPanel != null)
+				AiPanel.AttachImageAndFocus(imagePath);
+		}
+
+		private void RefreshAiTabTheme()
+		{
+			if (pnlLeftTabBar == null) return;
+
+			pnlLeftTabBar.BackColor = ColorScheme.FormBackColor;
+			if (pnlControlTab != null) pnlControlTab.BackColor = ColorScheme.FormBackColor;
+			if (pnlAiTab != null) pnlAiTab.BackColor = ColorScheme.FormBackColor;
+
+			if (btnTabControl != null)
+			{
+				btnTabControl.BackColor = !mIsAiTabActive ? ColorScheme.PressedButtons : ColorScheme.FormButtonsColor;
+				btnTabControl.ForeColor = !mIsAiTabActive ? Color.White : ColorScheme.FormForeColor;
+				btnTabControl.FlatAppearance.BorderColor = ColorScheme.ControlsBorder;
+			}
+
+			if (btnTabAi != null)
+			{
+				btnTabAi.BackColor = mIsAiTabActive ? ColorScheme.PressedButtons : ColorScheme.FormButtonsColor;
+				btnTabAi.ForeColor = mIsAiTabActive ? Color.White : ColorScheme.FormForeColor;
+				btnTabAi.FlatAppearance.BorderColor = ColorScheme.ControlsBorder;
+			}
+
+			AiPanel?.OnColorChange();
+		}
+
 		private void RefreshColorSchema()
 		{
 			MMn.BackColor = BackColor = StatusBar.BackColor = ColorScheme.FormBackColor;
@@ -286,6 +415,7 @@ namespace LaserGRBL
             ConnectionForm.OnColorChange();
 			PreviewForm.OnColorChange();
 			IconsMgr.OnColorChannge();
+			RefreshAiTabTheme();
 			RefreshOverride();
 		}
 
@@ -1149,7 +1279,12 @@ namespace LaserGRBL
 		{
 			if (droppedFile != null)
 			{
-				Core.OpenFile(droppedFile);
+				string ext = System.IO.Path.GetExtension(droppedFile) ?? string.Empty;
+				if (mIsAiTabActive && AiPanel != null && GrblCore.ImageExtensions.Contains(ext.ToLowerInvariant()))
+					AiPanel.AttachImageAndFocus(droppedFile);
+				else
+					Core.OpenFile(droppedFile);
+
 				droppedFile = null;
 				dropDispatcherTimer.Stop();
 			}

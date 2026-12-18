@@ -1019,6 +1019,8 @@ namespace LaserGRBL.RasterConverter
 			PreviewLineByLine(bmp);
 		}
 
+		public string FileName { get { return mFileName; } }
+
 		public void GenerateGCode()
 		{
 			if (mSuspended)
@@ -1043,81 +1045,82 @@ namespace LaserGRBL.RasterConverter
 		{
 			try
 			{
-				int maxSize = Tools.OSHelper.Is64BitProcess ? 22000 * 22000 : 6000 * 7000; //on 32bit OS we have memory limit - allow Higher value on 64bit
-
-				double filesize = TargetSize.Width * TargetSize.Height;
-				double maxRes = Math.Sqrt(maxSize / filesize); //limit res if resultimg bmp size is to big
-				double fres = Math.Min(maxRes, (double)FillingQuality);
-
-				double res = 10.0;
-
-				if (SelectedTool == Tool.Line2Line || SelectedTool == Tool.Dithering)
-					res = Math.Min(maxRes, (double)Quality);
-				else if (SelectedTool == Tool.Centerline)
-					res = 10.0;
-				else
-					res = Math.Min(maxRes, GetVectorQuality(filesize, UseAdaptiveQuality));
-
-				//System.Diagnostics.Debug.WriteLine(res);
-
-				Size pixelSize = new Size((int)(TargetSize.Width * res), (int)(TargetSize.Height * res));
-
-
-				if (SelectedTool == Tool.NoProcessing)
-				{
-					pixelSize = mOriginal.Size;
-					fres = res = FileDPI / 25.4;
-				}
-
-				if (res > 0)
-				{
-					using (Bitmap bmp = CreateTarget(pixelSize))
-					{
-						GrblFile.L2LConf conf = new GrblFile.L2LConf();
-						conf.res = res;
-						conf.fres = fres;
-						conf.markSpeed = MarkSpeed;
-						conf.minPower = MinPower;
-						conf.maxPower = MaxPower;
-						conf.lOn = LaserOn;
-						conf.lOff = LaserOff;
-
-
-						if (SelectedTool == Tool.NoProcessing)
-							conf.dir = Direction.Horizontal;
-						else if (SelectedTool == Tool.Vectorize)
-							conf.dir = FillingDirection;
-						else
-							conf.dir = LineDirection;
-
-						conf.oX = TargetOffset.X;
-						conf.oY = TargetOffset.Y;
-						conf.borderSpeed = BorderSpeed;
-						conf.pwm = Settings.GetObject("Support Hardware PWM", true);
-						conf.firmwareType = Settings.GetObject("Firmware Type", Firmware.Grbl);
-
-						if (SelectedTool == Tool.Line2Line || SelectedTool == Tool.Dithering || SelectedTool == Tool.NoProcessing)
-							mCore.LoadedFile.LoadImageL2L(bmp, mFileName, conf, mAppend, mCore);
-						else if (SelectedTool == Tool.Vectorize)
-							mCore.LoadedFile.LoadImagePotrace(bmp, mFileName, UseSpotRemoval, (int)SpotRemoval, UseSmoothing, Smoothing, UseOptimize, Optimize, OptimizeFast, conf, mAppend, mCore);
-						else if (SelectedTool == Tool.Centerline)
-							mCore.LoadedFile.LoadImageCenterline(bmp, mFileName, UseCornerThreshold, CornerThreshold, UseLineThreshold, LineThreshold, conf, mAppend, mCore);
-
-					}
-
-					if (GenerationComplete != null)
-						GenerationComplete(null);
-				}
-				else
-				{
-					if (GenerationComplete != null)
-						GenerationComplete(new System.InvalidOperationException("Target size too big for processing!"));
-				}
+				GenerateGCodeSync(null);
+				if (GenerationComplete != null)
+					GenerationComplete(null);
 			}
 			catch (Exception ex)
 			{
 				if (GenerationComplete != null)
 					GenerationComplete(ex);
+			}
+		}
+
+		public void GenerateGCodeSync(GrblFile targetFile = null)
+		{
+			GrblFile destination = targetFile ?? mCore?.LoadedFile;
+			if (destination == null)
+				throw new InvalidOperationException("Destino GrblFile não disponível.");
+
+			int maxSize = Tools.OSHelper.Is64BitProcess ? 22000 * 22000 : 6000 * 7000; //on 32bit OS we have memory limit - allow Higher value on 64bit
+
+			double filesize = TargetSize.Width * TargetSize.Height;
+			if (filesize <= 0)
+				throw new InvalidOperationException("Target size must be greater than zero.");
+
+			double maxRes = Math.Sqrt(maxSize / filesize); //limit res if resultimg bmp size is to big
+			double fres = Math.Min(maxRes, (double)FillingQuality);
+
+			double res = 10.0;
+
+			if (SelectedTool == Tool.Line2Line || SelectedTool == Tool.Dithering)
+				res = Math.Min(maxRes, (double)Quality);
+			else if (SelectedTool == Tool.Centerline)
+				res = 10.0;
+			else
+				res = Math.Min(maxRes, GetVectorQuality(filesize, UseAdaptiveQuality));
+
+			Size pixelSize = new Size((int)(TargetSize.Width * res), (int)(TargetSize.Height * res));
+
+			if (SelectedTool == Tool.NoProcessing)
+			{
+				pixelSize = mOriginal.Size;
+				fres = res = FileDPI / 25.4;
+			}
+
+			if (res <= 0 || pixelSize.Width < 1 || pixelSize.Height < 1)
+				throw new InvalidOperationException("Target size too big or too small for processing!");
+
+			using (Bitmap bmp = CreateTarget(pixelSize))
+			{
+				GrblFile.L2LConf conf = new GrblFile.L2LConf();
+				conf.res = res;
+				conf.fres = fres;
+				conf.markSpeed = MarkSpeed;
+				conf.minPower = MinPower;
+				conf.maxPower = MaxPower;
+				conf.lOn = LaserOn;
+				conf.lOff = LaserOff;
+
+				if (SelectedTool == Tool.NoProcessing)
+					conf.dir = Direction.Horizontal;
+				else if (SelectedTool == Tool.Vectorize)
+					conf.dir = FillingDirection;
+				else
+					conf.dir = LineDirection;
+
+				conf.oX = TargetOffset.X;
+				conf.oY = TargetOffset.Y;
+				conf.borderSpeed = BorderSpeed;
+				conf.pwm = Settings.GetObject("Support Hardware PWM", true);
+				conf.firmwareType = Settings.GetObject("Firmware Type", Firmware.Grbl);
+
+				if (SelectedTool == Tool.Line2Line || SelectedTool == Tool.Dithering || SelectedTool == Tool.NoProcessing)
+					destination.LoadImageL2L(bmp, mFileName, conf, mAppend, mCore);
+				else if (SelectedTool == Tool.Vectorize)
+					destination.LoadImagePotrace(bmp, mFileName, UseSpotRemoval, (int)SpotRemoval, UseSmoothing, Smoothing, UseOptimize, Optimize, OptimizeFast, conf, mAppend, mCore);
+				else if (SelectedTool == Tool.Centerline)
+					destination.LoadImageCenterline(bmp, mFileName, UseCornerThreshold, CornerThreshold, UseLineThreshold, LineThreshold, conf, mAppend, mCore);
 			}
 		}
 

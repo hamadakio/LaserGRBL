@@ -702,6 +702,29 @@ namespace LaserGRBL
 			LoadedFile.DisableCutAround();
 		}
 
+		public string ActiveRasterImagePath { get; private set; }
+		public AI.AiRasterJobSnapshot ActiveRasterSnapshot { get; private set; }
+		public event Action ActiveRasterImageChanged;
+
+		public void SetActiveRasterImage(string path, AI.AiRasterJobSnapshot snapshot = null)
+		{
+			ActiveRasterImagePath = path;
+			if (snapshot != null)
+				ActiveRasterSnapshot = snapshot;
+			else if (!string.IsNullOrWhiteSpace(path) && (ActiveRasterSnapshot == null || !string.Equals(ActiveRasterSnapshot.ImagePath, path, StringComparison.OrdinalIgnoreCase)))
+				ActiveRasterSnapshot = new AI.AiRasterJobSnapshot { ImagePath = path };
+
+			ActiveRasterImageChanged?.Invoke();
+		}
+
+		public void ExecuteFramingGCode(string gcode)
+		{
+			if (!IsConnected || string.IsNullOrWhiteSpace(gcode))
+				return;
+
+			ExecuteCustomCode(gcode);
+		}
+
 		public void ReOpenFile()
 		{
 			if (CanReOpenFile)
