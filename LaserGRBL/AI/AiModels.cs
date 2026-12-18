@@ -30,6 +30,7 @@ namespace LaserGRBL.AI
         public string Name { get; set; }
         public string ArgumentsJson { get; set; }
         public Dictionary<string, object> Arguments { get; set; } = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        public string ThoughtSignature { get; set; }
     }
 
     public class AiToolDefinition
@@ -48,6 +49,8 @@ namespace LaserGRBL.AI
         public List<AiToolCall> ToolCalls { get; set; } = new List<AiToolCall>();
         public string ToolCallId { get; set; }
         public string ToolName { get; set; }
+        public AiProviderType? ProviderOrigin { get; set; }
+        public List<object> RawProviderParts { get; set; }
 
         public static AiMessage System(string text)
         {
@@ -65,13 +68,19 @@ namespace LaserGRBL.AI
             };
         }
 
-        public static AiMessage Assistant(string text, List<AiToolCall> toolCalls = null)
+        public static AiMessage Assistant(
+            string text,
+            List<AiToolCall> toolCalls = null,
+            AiProviderType? providerOrigin = null,
+            List<object> rawProviderParts = null)
         {
             return new AiMessage
             {
                 Role = "assistant",
                 Content = text ?? string.Empty,
-                ToolCalls = toolCalls ?? new List<AiToolCall>()
+                ToolCalls = toolCalls ?? new List<AiToolCall>(),
+                ProviderOrigin = providerOrigin,
+                RawProviderParts = rawProviderParts
             };
         }
 
@@ -94,5 +103,7 @@ namespace LaserGRBL.AI
         public string FinishReason { get; set; } = string.Empty;
         public int PromptTokens { get; set; }
         public int CompletionTokens { get; set; }
+        public AiProviderType? ProviderOrigin { get; set; }
+        public List<object> RawProviderParts { get; set; }
     }
 }

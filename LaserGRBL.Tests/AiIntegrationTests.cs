@@ -322,6 +322,77 @@ namespace LaserGRBL.Tests
         }
 
         [Fact]
+        public async Task ProviderClient_Gemini_PreservesThoughtSignatureAndGroupsParallelFunctionResponses()
+        {
+            int callIndex = 0;
+            MockHttpHandler handler = new MockHttpHandler((req, body) =>
+            {
+                callIndex++;
+                if (callIndex == 1)
+                {
+                    return JsonResponse(@"{
+                        ""candidates"": [{
+                            ""finishReason"": ""STOP"",
+                            ""content"": {
+                                ""parts"": [
+                                    { ""thought"": true, ""text"": ""Internal thinking trace should stay hidden."" },
+                                    { ""functionCall"": { ""name"": ""get_workspace_state"", ""args"": {} }, ""thoughtSignature"": ""sig_abc_123"" },
+                                    { ""functionCall"": { ""name"": ""list_materials"", ""args"": { ""query"": ""MDF 3mm"" } } }
+                                ]
+                            }
+                        }]
+                    }");
+                }
+
+                return JsonResponse(@"{
+                    ""candidates"": [{
+                        ""finishReason"": ""STOP"",
+                        ""content"": {
+                            ""parts"": [{ ""text"": ""Encontrei o MDF 3mm!"" }]
+                        }
+                    }]
+                }");
+            });
+
+            AiSettings settings = new AiSettings { Provider = AiProviderType.Gemini };
+            settings.SetApiKey("AIzaGeminiTestKey");
+            settings.SetSelectedModel("gemini-2.5-flash");
+
+            AiProviderClient client = new AiProviderClient(handler);
+            List<AiMessage> msgs = new List<AiMessage>
+            {
+                AiMessage.System("Sys"),
+                AiMessage.User("MDF 3mm")
+            };
+
+            AiChatResponse turn1 = await client.ChatAsync(settings, msgs, AiToolDefinitions.GetAll(), CancellationToken.None);
+            Assert.Equal(string.Empty, turn1.Text); // internal thought text excluded from visible output
+            Assert.Equal(2, turn1.ToolCalls.Count);
+            Assert.Equal("sig_abc_123", turn1.ToolCalls[0].ThoughtSignature);
+
+            // Replay assistant turn + 2 consecutive tool results into Turn 2
+            msgs.Add(AiMessage.Assistant(turn1.Text, turn1.ToolCalls, turn1.ProviderOrigin, turn1.RawProviderParts));
+            msgs.Add(AiMessage.ToolResult(turn1.ToolCalls[0].Id, turn1.ToolCalls[0].Name, "{\"bedWidthMm\":300}"));
+            msgs.Add(AiMessage.ToolResult(turn1.ToolCalls[1].Id, turn1.ToolCalls[1].Name, "{\"count\":1}"));
+
+            AiChatResponse turn2 = await client.ChatAsync(settings, msgs, AiToolDefinitions.GetAll(), CancellationToken.None);
+            Assert.Equal("Encontrei o MDF 3mm!", turn2.Text);
+
+            string secondRequestBody = handler.RequestBodies[1];
+            Assert.Contains("thoughtSignature", secondRequestBody);
+            Assert.Contains("sig_abc_123", secondRequestBody);
+
+            // Verify both functionResponse parts are grouped inside a single user turn in contents
+            Dictionary<string, object> sentPayload = AiJsonHelper.DeserializeDict(secondRequestBody);
+            List<object> sentContents = AiJsonHelper.GetList(sentPayload, "contents");
+            Assert.Equal(3, sentContents.Count); // [user prompt, model tool calls, user grouped tool responses]
+            Dictionary<string, object> groupedToolTurn = sentContents[2] as Dictionary<string, object>;
+            Assert.Equal("user", AiJsonHelper.GetString(groupedToolTurn, "role"));
+            List<object> groupedParts = AiJsonHelper.GetList(groupedToolTurn, "parts");
+            Assert.Equal(2, groupedParts.Count);
+        }
+
+        [Fact]
         public async Task ProviderClient_Anthropic_ChatToolUseAndHeaders()
         {
             MockHttpHandler handler = new MockHttpHandler((req, body) =>

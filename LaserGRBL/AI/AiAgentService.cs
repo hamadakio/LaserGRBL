@@ -187,13 +187,13 @@ namespace LaserGRBL.AI
                 if (response.ToolCalls == null || response.ToolCalls.Count == 0)
                 {
                     string reply = response.Text ?? string.Empty;
-                    mHistory.Add(AiMessage.Assistant(reply));
+                    mHistory.Add(AiMessage.Assistant(reply, null, response.ProviderOrigin, response.RawProviderParts));
                     turn.AssistantText = reply;
                     turn.PendingAction = PendingAction;
                     return turn;
                 }
 
-                mHistory.Add(AiMessage.Assistant(response.Text, response.ToolCalls));
+                mHistory.Add(AiMessage.Assistant(response.Text, response.ToolCalls, response.ProviderOrigin, response.RawProviderParts));
 
                 foreach (AiToolCall tc in response.ToolCalls)
                 {
@@ -227,7 +227,7 @@ namespace LaserGRBL.AI
             // Trim very old messages while keeping tool-call/result coherence
             int maxHistory = 30;
             int startIndex = Math.Max(0, mHistory.Count - maxHistory);
-            while (startIndex < mHistory.Count && mHistory[startIndex].Role == "tool")
+            while (startIndex < mHistory.Count && mHistory[startIndex].Role != "user")
                 startIndex++;
 
             for (int i = startIndex; i < mHistory.Count; i++)

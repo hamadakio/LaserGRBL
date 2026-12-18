@@ -497,8 +497,9 @@ namespace LaserGRBL.AI
             List<string> systemTexts = new List<string>();
             List<object> contents = new List<object>();
 
-            foreach (AiMessage msg in messages)
+            for (int i = 0; i < messages.Count; i++)
             {
+                AiMessage msg = messages[i];
                 if (msg.Role == "system")
                 {
                     if (!string.IsNullOrWhiteSpace(msg.Content))
@@ -508,25 +509,38 @@ namespace LaserGRBL.AI
 
                 if (msg.Role == "tool")
                 {
-                    Dictionary<string, object> respObj = AiJsonHelper.DeserializeDict(msg.Content);
-                    Dictionary<string, object> funcRespPart = new Dictionary<string, object>
+                    List<object> toolRespParts = new List<object>();
+                    while (i < messages.Count && messages[i].Role == "tool")
                     {
-                        { "functionResponse", new Dictionary<string, object>
-                            {
-                                { "name", msg.ToolName },
-                                { "response", respObj }
+                        AiMessage tmsg = messages[i];
+                        Dictionary<string, object> respObj = AiJsonHelper.DeserializeDict(tmsg.Content);
+                        toolRespParts.Add(new Dictionary<string, object>
+                        {
+                            { "functionResponse", new Dictionary<string, object>
+                                {
+                                    { "name", tmsg.ToolName },
+                                    { "response", respObj }
+                                }
                             }
-                        }
-                    };
-                    contents.Add(new Dictionary<string, object>
-                    {
-                        { "role", "user" },
-                        { "parts", new List<object> { funcRespPart } }
-                    });
+                        });
+                        i++;
+                    }
+                    i--; // loop will increment
+                    AppendGeminiContent(contents, "user", toolRespParts);
                     continue;
                 }
 
                 string geminiRole = msg.Role == "assistant" ? "model" : "user";
+
+                if (msg.Role == "assistant" &&
+                    msg.ProviderOrigin == AiProviderType.Gemini &&
+                    msg.RawProviderParts != null &&
+                    msg.RawProviderParts.Count > 0)
+                {
+                    AppendGeminiContent(contents, "model", msg.RawProviderParts);
+                    continue;
+                }
+
                 List<object> parts = new List<object>();
 
                 if (!string.IsNullOrWhiteSpace(msg.Content))
@@ -549,7 +563,7 @@ namespace LaserGRBL.AI
                 {
                     foreach (AiToolCall tc in msg.ToolCalls)
                     {
-                        parts.Add(new Dictionary<string, object>
+                        Dictionary<string, object> fcPart = new Dictionary<string, object>
                         {
                             { "functionCall", new Dictionary<string, object>
                                 {
@@ -557,18 +571,16 @@ namespace LaserGRBL.AI
                                     { "args", tc.Arguments ?? new Dictionary<string, object>() }
                                 }
                             }
-                        });
+                        };
+                        if (!string.IsNullOrWhiteSpace(tc.ThoughtSignature))
+                            fcPart["thoughtSignature"] = tc.ThoughtSignature;
+
+                        parts.Add(fcPart);
                     }
                 }
 
                 if (parts.Count > 0)
-                {
-                    contents.Add(new Dictionary<string, object>
-                    {
-                        { "role", geminiRole },
-                        { "parts", parts }
-                    });
-                }
+                    AppendGeminiContent(contents, geminiRole, parts);
             }
 
             if (systemTexts.Count > 0)
@@ -621,6 +633,32 @@ namespace LaserGRBL.AI
             }
         }
 
+        private static void AppendGeminiContent(List<object> contents, string role, List<object> parts)
+        {
+            if (parts == null || parts.Count == 0)
+                return;
+
+            if (contents.Count > 0)
+            {
+                Dictionary<string, object> last = contents[contents.Count - 1] as Dictionary<string, object>;
+                if (last != null && string.Equals(AiJsonHelper.GetString(last, "role"), role, StringComparison.OrdinalIgnoreCase))
+                {
+                    List<object> existingParts = last["parts"] as List<object>;
+                    if (existingParts != null)
+                    {
+                        existingParts.AddRange(parts);
+                        return;
+                    }
+                }
+            }
+
+            contents.Add(new Dictionary<string, object>
+            {
+                { "role", role },
+                { "parts", new List<object>(parts) }
+            });
+        }
+
         private static Dictionary<string, object> SanitizeGeminiSchema(Dictionary<string, object> schema)
         {
             if (schema == null)
@@ -643,7 +681,7 @@ namespace LaserGRBL.AI
 
         private static AiChatResponse ParseGeminiResponse(string json)
         {
-            AiChatResponse resp = new AiChatResponse();
+            AiChatResponse resp = new AiChatResponse { ProviderOrigin = AiProviderType.Gemini };
             Dictionary<string, object> root = AiJsonHelper.DeserializeDict(json);
             List<object> candidates = AiJsonHelper.GetList(root, "candidates");
             StringBuilder sb = new StringBuilder();
@@ -657,13 +695,16 @@ namespace LaserGRBL.AI
                 List<object> parts = AiJsonHelper.GetList(content, "parts");
                 if (parts != null)
                 {
+                    resp.RawProviderParts = parts;
+
                     foreach (object pObj in parts)
                     {
                         Dictionary<string, object> part = pObj as Dictionary<string, object>;
                         if (part == null) continue;
 
+                        bool isThought = AiJsonHelper.GetBool(part, "thought", false);
                         string text = AiJsonHelper.GetString(part, "text");
-                        if (!string.IsNullOrEmpty(text))
+                        if (!isThought && !string.IsNullOrEmpty(text))
                         {
                             if (sb.Length > 0) sb.AppendLine();
                             sb.Append(text);
@@ -674,12 +715,15 @@ namespace LaserGRBL.AI
                         {
                             string name = AiJsonHelper.GetString(fnCall, "name", string.Empty);
                             Dictionary<string, object> args = AiJsonHelper.GetDict(fnCall, "args") ?? new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                            string thoughtSig = AiJsonHelper.GetString(part, "thoughtSignature") ?? AiJsonHelper.GetString(part, "thought_signature");
+
                             resp.ToolCalls.Add(new AiToolCall
                             {
                                 Id = "gemini_" + Guid.NewGuid().ToString("N"),
                                 Name = name,
                                 Arguments = new Dictionary<string, object>(args, StringComparer.OrdinalIgnoreCase),
-                                ArgumentsJson = AiJsonHelper.Serialize(args)
+                                ArgumentsJson = AiJsonHelper.Serialize(args),
+                                ThoughtSignature = thoughtSig
                             });
                         }
                     }
@@ -751,8 +795,9 @@ namespace LaserGRBL.AI
             List<string> systemTexts = new List<string>();
             List<object> serializedMessages = new List<object>();
 
-            foreach (AiMessage msg in messages)
+            for (int i = 0; i < messages.Count; i++)
             {
+                AiMessage msg = messages[i];
                 if (msg.Role == "system")
                 {
                     if (!string.IsNullOrWhiteSpace(msg.Content))
@@ -762,19 +807,23 @@ namespace LaserGRBL.AI
 
                 if (msg.Role == "tool")
                 {
+                    List<object> toolBlocks = new List<object>();
+                    while (i < messages.Count && messages[i].Role == "tool")
+                    {
+                        AiMessage tmsg = messages[i];
+                        toolBlocks.Add(new Dictionary<string, object>
+                        {
+                            { "type", "tool_result" },
+                            { "tool_use_id", tmsg.ToolCallId },
+                            { "content", tmsg.Content ?? "{}" }
+                        });
+                        i++;
+                    }
+                    i--;
                     serializedMessages.Add(new Dictionary<string, object>
                     {
                         { "role", "user" },
-                        { "content", new List<object>
-                            {
-                                new Dictionary<string, object>
-                                {
-                                    { "type", "tool_result" },
-                                    { "tool_use_id", msg.ToolCallId },
-                                    { "content", msg.Content ?? "{}" }
-                                }
-                            }
-                        }
+                        { "content", toolBlocks }
                     });
                     continue;
                 }
